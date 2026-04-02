@@ -603,8 +603,11 @@ void Tracking::newParameterLoader(Settings *settings) {
     //IMU parameters
     Sophus::SE3f Tbc = settings->Tbc();
     mInsertKFsLost = settings->insertKFsWhenLost();
+    mFastInit = settings->fastInit();
+    if(mFastInit)
+        cout << "Fast IMU initialization. Acceleration is not checked \n";
     mImuFreq = settings->imuFrequency();
-    mImuPer = 0.001; //1.0 / (double) mImuFreq;     //TODO: ESTO ESTA BIEN?
+    mImuPer = 1.0 / (double) mImuFreq;
     float Ng = settings->noiseGyro();
     float Na = settings->noiseAcc();
     float Ngw = settings->gyroWalk();
@@ -1623,10 +1626,14 @@ void Tracking::GrabImuData(const IMU::Point &imuMeasurement)
 
 void Tracking::PreintegrateIMU()
 {
-
     if(!mCurrentFrame.mpPrevFrame)
     {
         Verbose::PrintMess("non prev frame ", Verbose::VERBOSITY_NORMAL);
+        if(!mpImuPreintegratedFromLastKF)
+            mpImuPreintegratedFromLastKF = new IMU::Preintegrated(IMU::Bias(),*mpImuCalib);
+        mCurrentFrame.mpImuPreintegrated = mpImuPreintegratedFromLastKF;
+        mCurrentFrame.mpImuPreintegratedFrame = new IMU::Preintegrated(IMU::Bias(),*mpImuCalib);
+        mCurrentFrame.mpLastKeyFrame = mpLastKeyFrame;
         mCurrentFrame.setIntegrated();
         return;
     }
@@ -2338,9 +2345,15 @@ void Tracking::StereoInitialization()
     {
         if (mSensor == System::IMU_STEREO || mSensor == System::IMU_RGBD)
         {
-            if (!mCurrentFrame.mpImuPreintegrated || !mLastFrame.mpImuPreintegrated)
+            if (!mCurrentFrame.mpImuPreintegrated)
             {
                 cout << "not IMU meas" << endl;
+                return;
+            }
+
+            if (!mCurrentFrame.mpImuPreintegratedFrame || !mLastFrame.mpImuPreintegratedFrame)
+            {
+                cout << "missing IMU preintegrated frame" << endl;
                 return;
             }
 
@@ -3067,7 +3080,7 @@ bool Tracking::NeedNewKeyFrame()
     {
         if (mSensor == System::IMU_MONOCULAR && (mCurrentFrame.mTimeStamp-mpLastKeyFrame->mTimeStamp)>=0.25)
             return true;
-        else if ((mSensor == System::IMU_STEREO || mSensor == System::IMU_RGBD) && (mCurrentFrame.mTimeStamp-mpLastKeyFrame->mTimeStamp)>=0.25)
+        else if ((mSensor == System::IMU_STEREO || mSensor == System::IMU_RGBD) && (mCurrentFrame.mTimeStamp-mpLastKeyFrame->mTimeStamp)>=0.10)
             return true;
         else
             return false;

@@ -348,7 +348,7 @@ namespace ORB_SLAM3
                                 int bin = round(rot*factor);
                                 if(bin==HISTO_LENGTH)
                                     bin=0;
-                                assert(bin>=0 && bin<HISTO_LENGTH);
+                                if(bin<0 || bin>=HISTO_LENGTH) continue;
                                 rotHist[bin].push_back(bestIdxF);
                             }
                             nmatches++;
@@ -378,7 +378,7 @@ namespace ORB_SLAM3
                                     int bin = round(rot*factor);
                                     if(bin==HISTO_LENGTH)
                                         bin=0;
-                                    assert(bin>=0 && bin<HISTO_LENGTH);
+                                    if(bin<0 || bin>=HISTO_LENGTH) continue;
                                     rotHist[bin].push_back(bestIdxFR);
                                 }
                                 nmatches++;
@@ -721,7 +721,7 @@ namespace ORB_SLAM3
                         int bin = round(rot*factor);
                         if(bin==HISTO_LENGTH)
                             bin=0;
-                        assert(bin>=0 && bin<HISTO_LENGTH);
+                        if(bin<0 || bin>=HISTO_LENGTH) continue;
                         rotHist[bin].push_back(i1);
                     }
                 }
@@ -860,7 +860,7 @@ namespace ORB_SLAM3
                                 int bin = round(rot*factor);
                                 if(bin==HISTO_LENGTH)
                                     bin=0;
-                                assert(bin>=0 && bin<HISTO_LENGTH);
+                                if(bin<0 || bin>=HISTO_LENGTH) continue;
                                 rotHist[bin].push_back(idx1);
                             }
                             nmatches++;
@@ -1092,7 +1092,7 @@ namespace ORB_SLAM3
                             int bin = round(rot*factor);
                             if(bin==HISTO_LENGTH)
                                 bin=0;
-                            assert(bin>=0 && bin<HISTO_LENGTH);
+                            if(bin<0 || bin>=HISTO_LENGTH) continue;
                             rotHist[bin].push_back(idx1);
                         }
                     }
@@ -1787,7 +1787,7 @@ namespace ORB_SLAM3
                             int bin = round(rot*factor);
                             if(bin==HISTO_LENGTH)
                                 bin=0;
-                            assert(bin>=0 && bin<HISTO_LENGTH);
+                            if(bin<0 || bin>=HISTO_LENGTH) continue;
                             rotHist[bin].push_back(bestIdx2);
                         }
                     }
@@ -1851,7 +1851,7 @@ namespace ORB_SLAM3
                                 int bin = round(rot*factor);
                                 if(bin==HISTO_LENGTH)
                                     bin=0;
-                                assert(bin>=0 && bin<HISTO_LENGTH);
+                                if(bin<0 || bin>=HISTO_LENGTH) continue;
                                 rotHist[bin].push_back(bestIdx2  + CurrentFrame.Nleft);
                             }
                         }
@@ -1976,7 +1976,8 @@ namespace ORB_SLAM3
                             int bin = round(rot*factor);
                             if(bin==HISTO_LENGTH)
                                 bin=0;
-                            assert(bin>=0 && bin<HISTO_LENGTH);
+                            if(bin<0 || bin>=HISTO_LENGTH)
+                                continue;
                             rotHist[bin].push_back(bestIdx2);
                         }
                     }

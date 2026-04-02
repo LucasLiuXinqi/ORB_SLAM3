@@ -1148,7 +1148,7 @@ void Frame::ComputeStereoFishEyeMatches() {
 
     //Check matches using Lowe's ratio
     for(vector<vector<cv::DMatch>>::iterator it = matches.begin(); it != matches.end(); ++it){
-        if((*it).size() >= 2 && (*it)[0].distance < (*it)[1].distance * 0.7){
+        if((*it).size() >= 2 && (*it)[0].distance < (*it)[1].distance * 0.9){
             //For every good match, check parallax and reprojection error to discard spurious matches
             Eigen::Vector3f p3D;
             descMatches++;

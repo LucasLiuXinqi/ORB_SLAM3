@@ -358,24 +358,35 @@ void Map::SetLastMapChange(int currentChangeId)
 
 void Map::PreSave(std::set<GeometricCamera*> &spCams)
 {
-    int nMPWithoutObs = 0;
-    for(MapPoint* pMPi : mspMapPoints)
-    {
-        if(!pMPi || pMPi->isBad())
-            continue;
+    // Build a safe set of MapPoints reachable from non-bad KeyFrames.
+    // This avoids iterating mspMapPoints which may contain dangling pointers.
 
-        if(pMPi->GetObservations().size() == 0)
+    set<MapPoint*> spSafeMapPoints;
+    set<KeyFrame*> spSafeKeyFrames;
+
+    for(KeyFrame* pKFi : mspKeyFrames)
+    {
+        if(!pKFi || pKFi->isBad())
+            continue;
+        spSafeKeyFrames.insert(pKFi);
+        vector<MapPoint*> vpMPs = pKFi->GetMapPointMatches();
+        for(MapPoint* pMP : vpMPs)
         {
-            nMPWithoutObs++;
+            if(pMP && !pMP->isBad())
+                spSafeMapPoints.insert(pMP);
         }
+    }
+
+    // Clean observations pointing to KFs not in this map
+    for(MapPoint* pMPi : spSafeMapPoints)
+    {
         map<KeyFrame*, std::tuple<int,int>> mpObs = pMPi->GetObservations();
-        for(map<KeyFrame*, std::tuple<int,int>>::iterator it= mpObs.begin(), end=mpObs.end(); it!=end; ++it)
+        for(auto it = mpObs.begin(); it != mpObs.end(); ++it)
         {
-            if(!it->first || it->first->GetMap() != this || it->first->isBad())
+            if(!it->first || spSafeKeyFrames.find(it->first) == spSafeKeyFrames.end())
             {
                 pMPi->EraseObservation(it->first);
             }
-
         }
     }
 
@@ -384,32 +395,27 @@ void Map::PreSave(std::set<GeometricCamera*> &spCams)
     mvBackupKeyFrameOriginsId.reserve(mvpKeyFrameOrigins.size());
     for(int i = 0, numEl = mvpKeyFrameOrigins.size(); i < numEl; ++i)
     {
-        if(mvpKeyFrameOrigins[i])
+        if(mvpKeyFrameOrigins[i] && spSafeKeyFrames.count(mvpKeyFrameOrigins[i]))
             mvBackupKeyFrameOriginsId.push_back(mvpKeyFrameOrigins[i]->mnId);
     }
 
-
     // Backup of MapPoints
     mvpBackupMapPoints.clear();
-    for(MapPoint* pMPi : mspMapPoints)
+    for(MapPoint* pMPi : spSafeMapPoints)
     {
-        if(!pMPi || pMPi->isBad())
-            continue;
-
         mvpBackupMapPoints.push_back(pMPi);
-        pMPi->PreSave(mspKeyFrames,mspMapPoints);
+        pMPi->PreSave(spSafeKeyFrames, spSafeMapPoints);
     }
+    cout << "Map::PreSave: " << spSafeMapPoints.size() << " MapPoints saved" << endl;
 
     // Backup of KeyFrames
     mvpBackupKeyFrames.clear();
-    for(KeyFrame* pKFi : mspKeyFrames)
+    for(KeyFrame* pKFi : spSafeKeyFrames)
     {
-        if(!pKFi || pKFi->isBad())
-            continue;
-
         mvpBackupKeyFrames.push_back(pKFi);
-        pKFi->PreSave(mspKeyFrames,mspMapPoints, spCams);
+        pKFi->PreSave(spSafeKeyFrames, spSafeMapPoints, spCams);
     }
+    cout << "Map::PreSave: " << spSafeKeyFrames.size() << " KeyFrames saved" << endl;
 
     mnBackupKFinitialID = -1;
     if(mpKFinitial)

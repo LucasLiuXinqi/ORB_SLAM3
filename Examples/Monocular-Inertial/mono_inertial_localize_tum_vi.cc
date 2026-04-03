@@ -152,10 +152,7 @@ int main(int argc, char **argv)
             usleep((T - ttrack) * 1e6);
     }
 
-    // Shutdown
-    SLAM.Shutdown();
-
-    // Save trajectory
+    // Save trajectory BEFORE shutdown (PreSave can corrupt data)
     if(!file_name.empty())
     {
         const string kf_file = "kf_" + file_name + ".txt";
@@ -168,6 +165,9 @@ int main(int argc, char **argv)
         SLAM.SaveTrajectoryEuRoC("CameraTrajectory.txt");
         SLAM.SaveKeyFrameTrajectoryEuRoC("KeyFrameTrajectory.txt");
     }
+
+    // Shutdown (atlas save happens here if configured)
+    SLAM.Shutdown();
 
     // Timing statistics
     sort(vTimesTrack.begin(), vTimesTrack.end());

@@ -246,17 +246,7 @@ int main(int argc, char **argv)
     }
 
 
-    // Stop all threads
-    SLAM.Shutdown();
-
-    // Tracking time statistics
-
-    // Save camera trajectory
-    std::chrono::system_clock::time_point scNow = std::chrono::system_clock::now();
-    std::time_t now = std::chrono::system_clock::to_time_t(scNow);
-    std::stringstream ss;
-    ss << now;
-
+    // Save camera trajectory BEFORE shutdown (PreSave can corrupt data)
     if (bFileName)
     {
         const string kf_file =  "kf_" + string(argv[argc-1]) + ".txt";
@@ -269,6 +259,9 @@ int main(int argc, char **argv)
         SLAM.SaveTrajectoryEuRoC("CameraTrajectory.txt");
         SLAM.SaveKeyFrameTrajectoryEuRoC("KeyFrameTrajectory.txt");
     }
+
+    // Stop all threads (atlas save happens here if configured)
+    SLAM.Shutdown();
 
     sort(vTimesTrack.begin(),vTimesTrack.end());
     float totaltime = 0;

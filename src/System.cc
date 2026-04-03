@@ -555,10 +555,6 @@ void System::Shutdown()
     // Wait until all threads have effectively stopped
     while(!mpLocalMapper->isFinished() || !mpLoopCloser->isFinished() || mpLoopCloser->isRunningGBA())
     {
-        if(mpLoopCloser->isRunningGBA()){
-            cout << "Loop closer running GBA, breaking shutdown wait..." << endl;
-            break;
-        }
         usleep(5000);
     }
 

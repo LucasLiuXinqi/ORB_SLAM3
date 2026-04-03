@@ -583,6 +583,7 @@ void Tracking::newParameterLoader(Settings *settings) {
 
     mMinFrames = 0;
     mMaxFrames = settings->fps();
+    mnFramesToResetIMU = mMaxFrames;
     mbRGB = settings->rgb();
 
     //ORB parameters
@@ -1985,6 +1986,8 @@ void Tracking::Track()
             // Set tracker state
             mnLastKeyFrameId = pKFcur->mnId;
             mpLastKeyFrame = pKFcur;
+            mpReferenceKF = pKFcur;
+            mCurrentFrame.mpReferenceKF = pKFcur;
             mnLastRelocFrameId = mCurrentFrame.mnId;
 
             // Register in atlas and update covisibility
@@ -3072,28 +3075,23 @@ bool Tracking::TrackLocalMap()
         }
 
     int inliers;
-    if (!mpAtlas->isImuInitialized())
+    // Use visual-only optimization if IMU not initialized or previous frame lacks IMU constraint
+    if (!mpAtlas->isImuInitialized() || !mLastFrame.mpcpi ||
+        mCurrentFrame.mnId<=mnLastRelocFrameId+mnFramesToResetIMU)
+    {
         Optimizer::PoseOptimization(&mCurrentFrame);
+    }
     else
     {
-        if(mCurrentFrame.mnId<=mnLastRelocFrameId+mnFramesToResetIMU)
+        if(!mbMapUpdated)
         {
-            Verbose::PrintMess("TLM: PoseOptimization ", Verbose::VERBOSITY_DEBUG);
-            Optimizer::PoseOptimization(&mCurrentFrame);
+            Verbose::PrintMess("TLM: PoseInertialOptimizationLastFrame ", Verbose::VERBOSITY_DEBUG);
+            inliers = Optimizer::PoseInertialOptimizationLastFrame(&mCurrentFrame);
         }
         else
         {
-            // if(!mbMapUpdated && mState == OK) //  && (mnMatchesInliers>30))
-            if(!mbMapUpdated) //  && (mnMatchesInliers>30))
-            {
-                Verbose::PrintMess("TLM: PoseInertialOptimizationLastFrame ", Verbose::VERBOSITY_DEBUG);
-                inliers = Optimizer::PoseInertialOptimizationLastFrame(&mCurrentFrame); // , !mpLastKeyFrame->GetMap()->GetIniertialBA1());
-            }
-            else
-            {
-                Verbose::PrintMess("TLM: PoseInertialOptimizationLastKeyFrame ", Verbose::VERBOSITY_DEBUG);
-                inliers = Optimizer::PoseInertialOptimizationLastKeyFrame(&mCurrentFrame); // , !mpLastKeyFrame->GetMap()->GetIniertialBA1());
-            }
+            Verbose::PrintMess("TLM: PoseInertialOptimizationLastKeyFrame ", Verbose::VERBOSITY_DEBUG);
+            inliers = Optimizer::PoseInertialOptimizationLastKeyFrame(&mCurrentFrame);
         }
     }
 

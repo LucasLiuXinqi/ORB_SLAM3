@@ -167,14 +167,26 @@ System::System(const string &strVocFile, const string &strSettingsFile, const eS
         //cout << "KF in DB: " << mpKeyFrameDatabase->mnNumKFs << "; words: " << mpKeyFrameDatabase->mnNumWords << endl;
 
         loadedAtlas = true;
+        mbAtlasLoaded = true;
 
-        mpAtlas->CreateNewMap();
-
-        //clock_t timeElapsed = clock() - start;
-        //unsigned msElapsed = timeElapsed / (CLOCKS_PER_SEC / 1000);
-        //cout << "Binary file read in " << msElapsed << " ms" << endl;
-
-        //usleep(10*1000*1000);
+        // Activate the largest loaded map instead of creating a new empty one
+        Map* pBestMap = nullptr;
+        int maxKFs = 0;
+        vector<Map*> allMaps = mpAtlas->GetAllMaps();
+        for (Map* pMap : allMaps) {
+            int nKFs = pMap->GetAllKeyFrames().size();
+            if (nKFs > maxKFs) {
+                maxKFs = nKFs;
+                pBestMap = pMap;
+            }
+        }
+        if (pBestMap) {
+            mpAtlas->ChangeMap(pBestMap);
+            cout << "Loaded atlas: activated map with " << maxKFs << " keyframes" << endl;
+        } else {
+            cout << "Warning: loaded atlas has no maps, creating new one" << endl;
+            mpAtlas->CreateNewMap();
+        }
     }
 
 
@@ -190,6 +202,9 @@ System::System(const string &strVocFile, const string &strSettingsFile, const eS
     cout << "Seq. Name: " << strSequence << endl;
     mpTracker = new Tracking(this, mpVocabulary, mpFrameDrawer, mpMapDrawer,
                              mpAtlas, mpKeyFrameDatabase, strSettingsFile, mSensor, settings_, strSequence);
+
+    if(loadedAtlas)
+        mpTracker->SetLoadedAtlas(true);
 
     //Initialize the Local Mapping thread and launch
     mpLocalMapper = new LocalMapping(this, mpAtlas, mSensor==MONOCULAR || mSensor==IMU_MONOCULAR,
@@ -226,8 +241,15 @@ System::System(const string &strVocFile, const string &strSettingsFile, const eS
     //usleep(10*1000*1000);
 
     //Initialize the Viewer thread and launch
-    if(bUseViewer)
-    //if(false) // TODO
+    // Respect System.ViewerActive from YAML if set
+    bool bViewerActive = bUseViewer;
+    if(settings_) {
+        cv::FileStorage fs(strSettingsFile.c_str(), cv::FileStorage::READ);
+        cv::FileNode viewerNode = fs["System.ViewerActive"];
+        if(!viewerNode.empty())
+            bViewerActive = (int)viewerNode != 0;
+    }
+    if(bViewerActive)
     {
         mpViewer = new Viewer(this, mpFrameDrawer,mpMapDrawer,mpTracker,strSettingsFile,settings_);
         mptViewer = new thread(&Viewer::Run, mpViewer);
@@ -523,32 +545,32 @@ void System::Shutdown()
 
     mpLocalMapper->RequestFinish();
     mpLoopCloser->RequestFinish();
-    /*if(mpViewer)
+    if(mpViewer)
     {
         mpViewer->RequestFinish();
         while(!mpViewer->isFinished())
             usleep(5000);
-    }*/
+    }
 
-    // Wait until all thread have effectively stopped
-    /*while(!mpLocalMapper->isFinished() || !mpLoopCloser->isFinished() || mpLoopCloser->isRunningGBA())
+    // Wait until all threads have effectively stopped
+    while(!mpLocalMapper->isFinished() || !mpLoopCloser->isFinished() || mpLoopCloser->isRunningGBA())
     {
-        if(!mpLocalMapper->isFinished())
-            cout << "mpLocalMapper is not finished" << endl;*/
-        /*if(!mpLoopCloser->isFinished())
-            cout << "mpLoopCloser is not finished" << endl;
         if(mpLoopCloser->isRunningGBA()){
-            cout << "mpLoopCloser is running GBA" << endl;
-            cout << "break anyway..." << endl;
+            cout << "Loop closer running GBA, breaking shutdown wait..." << endl;
             break;
-        }*/
-        /*usleep(5000);
-    }*/
+        }
+        usleep(5000);
+    }
 
     if(!mStrSaveAtlasToFile.empty())
     {
-        Verbose::PrintMess("Atlas saving to file " + mStrSaveAtlasToFile, Verbose::VERBOSITY_NORMAL);
+        cout << "Atlas saving to file " << mStrSaveAtlasToFile << endl;
         SaveAtlas(FileType::BINARY_FILE);
+        cout << "Atlas save complete" << endl;
+    }
+    else
+    {
+        cout << "No atlas save file configured" << endl;
     }
 
     /*if(mpViewer)
@@ -1406,7 +1428,9 @@ void System::SaveAtlas(int type){
         //clock_t start = clock();
 
         // Save the current session
+        cout << "PreSave start..." << endl;
         mpAtlas->PreSave();
+        cout << "PreSave done." << endl;
 
         string pathSaveFileName = "./";
         pathSaveFileName = pathSaveFileName.append(mStrSaveAtlasToFile);

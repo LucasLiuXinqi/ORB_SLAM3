@@ -87,6 +87,7 @@ public:
 
     // Use this function if you have deactivated local mapping and you only want to localize the camera.
     void InformOnlyTracking(const bool &flag);
+    void SetLoadedAtlas(bool flag) { mbLoadedAtlas = flag; }
 
     void UpdateFrameIMU(const float s, const IMU::Bias &b, KeyFrame* pCurrentKeyFrame);
     KeyFrame* GetLastKeyFrame()
@@ -125,7 +126,8 @@ public:
         OK=2,
         RECENTLY_LOST=3,
         LOST=4,
-        OK_KLT=5
+        OK_KLT=5,
+        INIT_RELOCALIZE=6
     };
 
     eTrackingState mState;
@@ -160,6 +162,7 @@ public:
 
     // True if local mapping is deactivated and we are performing only localization
     bool mbOnlyTracking;
+    bool mbLoadedAtlas = false;
 
     void Reset(bool bLocMap = false);
     void ResetActiveMap(bool bLocMap = false);

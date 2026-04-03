@@ -192,10 +192,16 @@ public:
     void InsertTrackTime(double& time);
 #endif
 
-private:
-
+    // Atlas persistence
     void SaveAtlas(int type);
     bool LoadAtlas(int type);
+
+    // Query whether an atlas was loaded at construction
+    bool isAtlasLoaded() { return mbAtlasLoaded; }
+
+private:
+
+    bool mbAtlasLoaded = false;
 
     string CalculateCheckSum(string filename, int type);
 

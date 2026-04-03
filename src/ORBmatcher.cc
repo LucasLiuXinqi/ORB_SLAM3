@@ -1970,7 +1970,10 @@ namespace ORB_SLAM3
 
                         if(mbCheckOrientation)
                         {
-                            float rot = pKF->mvKeysUn[i].angle-CurrentFrame.mvKeysUn[bestIdx2].angle;
+                            const cv::KeyPoint &kpKF = (!pKF->mpCamera2) ? pKF->mvKeysUn[i] :
+                                (i >= pKF->NLeft) ? pKF->mvKeysRight[i - pKF->NLeft] :
+                                                    pKF->mvKeys[i];
+                            float rot = kpKF.angle-CurrentFrame.mvKeysUn[bestIdx2].angle;
                             if(rot<0.0)
                                 rot+=360.0f;
                             int bin = round(rot*factor);

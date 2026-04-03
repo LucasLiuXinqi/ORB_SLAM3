@@ -1868,7 +1868,24 @@ void Tracking::Track()
 
     if(mState==NO_IMAGES_YET)
     {
-        mState = NOT_INITIALIZED;
+        if(mbLoadedAtlas)
+        {
+            Map* pMap = mpAtlas->GetCurrentMap();
+            if(pMap && pMap->KeyFramesInMap() > 0)
+            {
+                mState = INIT_RELOCALIZE;
+                cout << "Atlas loaded with " << pMap->KeyFramesInMap()
+                     << " KFs, starting relocalization" << endl;
+            }
+            else
+            {
+                mState = NOT_INITIALIZED;
+            }
+        }
+        else
+        {
+            mState = NOT_INITIALIZED;
+        }
     }
 
     mLastProcessedState=mState;
@@ -1926,6 +1943,64 @@ void Tracking::Track()
         {
             mnFirstFrameId = mCurrentFrame.mnId;
         }
+    }
+    else if(mState==INIT_RELOCALIZE)
+    {
+        // Relocalize against loaded atlas map
+        bool bOK = Relocalization();
+        if(bOK)
+        {
+            // Create a new KeyFrame from the relocalized frame
+            KeyFrame* pKFcur = new KeyFrame(mCurrentFrame, mpAtlas->GetCurrentMap(), mpKeyFrameDB);
+
+            // Link into the loaded map's KF chain
+            vector<KeyFrame*> vpKFs = pCurrentMap->GetAllKeyFrames();
+            sort(vpKFs.begin(), vpKFs.end(), KeyFrame::lId);
+            KeyFrame* pKFend = vpKFs.back();
+            pKFcur->mPrevKF = pKFend;
+            pKFend->mNextKF = pKFcur;
+
+            // Inherit IMU bias from the loaded map's last KF (improvement over UMI)
+            if(mSensor == System::IMU_MONOCULAR || mSensor == System::IMU_STEREO || mSensor == System::IMU_RGBD)
+            {
+                IMU::Bias loadedBias = pKFend->GetImuBias();
+                pKFcur->SetNewBias(loadedBias);
+                mCurrentFrame.SetNewBias(loadedBias);
+                mLastBias = loadedBias;
+
+                // Reset preintegration with inherited bias
+                if(mpImuPreintegratedFromLastKF)
+                    delete mpImuPreintegratedFromLastKF;
+                mpImuPreintegratedFromLastKF = new IMU::Preintegrated(loadedBias, *mpImuCalib);
+            }
+
+            // Shift loaded KF timestamps to align with current session
+            double dt = 1.0 / mMaxFrames;
+            if(pKFend->mpImuPreintegrated != nullptr)
+                dt = pKFend->mpImuPreintegrated->dT;
+            double t_offset = mCurrentFrame.mTimeStamp - pKFend->mTimeStamp - dt;
+            for(KeyFrame* pKF : vpKFs)
+                const_cast<double&>(pKF->mTimeStamp) += t_offset;
+
+            // Set tracker state
+            mnLastKeyFrameId = pKFcur->mnId;
+            mpLastKeyFrame = pKFcur;
+            mnLastRelocFrameId = mCurrentFrame.mnId;
+
+            // Register in atlas and update covisibility
+            mpAtlas->AddKeyFrame(pKFcur);
+            pKFcur->UpdateConnections();
+
+            // Insert into LocalMapper for BA-based bias refinement
+            mpLocalMapper->InsertKeyFrame(pKFcur);
+
+            mState = OK;
+            cout << "INIT_RELOCALIZE succeeded. Bias inherited, KF chain linked." << endl;
+        }
+        // If relocalization fails, stay in INIT_RELOCALIZE (retry next frame)
+
+        mLastFrame = Frame(mCurrentFrame);
+        return;
     }
     else
     {
@@ -2020,6 +2095,14 @@ void Tracking::Track()
                 }
                 else if (mState == LOST)
                 {
+                    if(mbLoadedAtlas)
+                    {
+                        // Fall back to relocalization against loaded map
+                        mState = INIT_RELOCALIZE;
+                        Verbose::PrintMess("Track lost with loaded atlas, retrying relocalization...", Verbose::VERBOSITY_NORMAL);
+                        mLastFrame = Frame(mCurrentFrame);
+                        return;
+                    }
 
                     Verbose::PrintMess("A new map is started...", Verbose::VERBOSITY_NORMAL);
 
@@ -2155,11 +2238,20 @@ void Tracking::Track()
                 Verbose::PrintMess("Track lost for less than one second...", Verbose::VERBOSITY_NORMAL);
                 if(!pCurrentMap->isImuInitialized() || !pCurrentMap->GetIniertialBA2())
                 {
-                    cout << "IMU is not or recently initialized. Reseting active map..." << endl;
-                    mpSystem->ResetActiveMap();
+                    if(mbLoadedAtlas)
+                    {
+                        cout << "Track lost with loaded atlas, retrying relocalization..." << endl;
+                        mState = INIT_RELOCALIZE;
+                    }
+                    else
+                    {
+                        cout << "IMU is not or recently initialized. Reseting active map..." << endl;
+                        mpSystem->ResetActiveMap();
+                    }
                 }
 
-                mState=RECENTLY_LOST;
+                if(mState != INIT_RELOCALIZE)
+                    mState=RECENTLY_LOST;
             }
             else
                 mState=RECENTLY_LOST; // visual to lost

@@ -1961,7 +1961,7 @@ void Tracking::Track()
             pKFcur->mPrevKF = pKFend;
             pKFend->mNextKF = pKFcur;
 
-            // Inherit IMU bias from the loaded map's last KF (improvement over UMI)
+            // Inherit IMU bias from the loaded map's last KF
             if(mSensor == System::IMU_MONOCULAR || mSensor == System::IMU_STEREO || mSensor == System::IMU_RGBD)
             {
                 IMU::Bias loadedBias = pKFend->GetImuBias();
@@ -1973,32 +1973,53 @@ void Tracking::Track()
                 if(mpImuPreintegratedFromLastKF)
                     delete mpImuPreintegratedFromLastKF;
                 mpImuPreintegratedFromLastKF = new IMU::Preintegrated(loadedBias, *mpImuCalib);
+
             }
 
             // Shift loaded KF timestamps to align with current session
-            double dt = 1.0 / mMaxFrames;
-            if(pKFend->mpImuPreintegrated != nullptr)
-                dt = pKFend->mpImuPreintegrated->dT;
-            double t_offset = mCurrentFrame.mTimeStamp - pKFend->mTimeStamp - dt;
-            for(KeyFrame* pKF : vpKFs)
-                const_cast<double&>(pKF->mTimeStamp) += t_offset;
+            // After shift, pKFend->mTimeStamp = mCurrentFrame.mTimeStamp - dt_frame
+            {
+                double dt_frame = 1.0 / mMaxFrames;
+                if(pKFend->mpImuPreintegrated != nullptr)
+                    dt_frame = pKFend->mpImuPreintegrated->dT;
+                double t_offset = mCurrentFrame.mTimeStamp - pKFend->mTimeStamp - dt_frame;
+                for(KeyFrame* pKF : vpKFs)
+                    const_cast<double&>(pKF->mTimeStamp) += t_offset;
+            }
+
+            // Estimate velocity from pose difference (after timestamp shift)
+            if(mSensor == System::IMU_MONOCULAR || mSensor == System::IMU_STEREO || mSensor == System::IMU_RGBD)
+            {
+                Eigen::Vector3f posCur = mCurrentFrame.GetImuPosition();
+                Eigen::Vector3f posEnd = pKFend->GetImuPosition();
+                float dt = mCurrentFrame.mTimeStamp - pKFend->mTimeStamp;
+                Eigen::Vector3f vel = Eigen::Vector3f::Zero();
+                if(fabs(dt) > 1e-3)
+                    vel = (posCur - posEnd) / dt;
+                mCurrentFrame.SetVelocity(vel);
+                pKFcur->SetVelocity(vel);
+                // Also set velocity on the last loaded KF (needed for IMU propagation)
+                pKFend->SetVelocity(vel);
+                cout << "Estimated velocity: [" << vel.transpose() << "] m/s (dt=" << dt << "s)" << endl;
+            }
 
             // Set tracker state
             mnLastKeyFrameId = pKFcur->mnId;
             mpLastKeyFrame = pKFcur;
             mpReferenceKF = pKFcur;
             mCurrentFrame.mpReferenceKF = pKFcur;
+            mCurrentFrame.mpLastKeyFrame = pKFcur;
             mnLastRelocFrameId = mCurrentFrame.mnId;
 
             // Register in atlas and update covisibility
             mpAtlas->AddKeyFrame(pKFcur);
             pKFcur->UpdateConnections();
 
-            // Insert into LocalMapper for BA-based bias refinement
+            // Insert into LocalMapper for BA-based bias/velocity refinement
             mpLocalMapper->InsertKeyFrame(pKFcur);
 
             mState = OK;
-            cout << "INIT_RELOCALIZE succeeded. Bias inherited, KF chain linked." << endl;
+            cout << "INIT_RELOCALIZE succeeded. Bias + velocity set, KF chain linked." << endl;
         }
         // If relocalization fails, stay in INIT_RELOCALIZE (retry next frame)
 
@@ -3075,23 +3096,34 @@ bool Tracking::TrackLocalMap()
         }
 
     int inliers;
-    // Use visual-only optimization if IMU not initialized or previous frame lacks IMU constraint
-    if (!mpAtlas->isImuInitialized() || !mLastFrame.mpcpi ||
-        mCurrentFrame.mnId<=mnLastRelocFrameId+mnFramesToResetIMU)
-    {
+    if (!mpAtlas->isImuInitialized())
         Optimizer::PoseOptimization(&mCurrentFrame);
-    }
     else
     {
-        if(!mbMapUpdated)
+        // For loaded atlas: skip grace period, use inertial optimization immediately
+        // (we inherit valid bias + velocity from the loaded map)
+        bool bUseVisualOnly = (mCurrentFrame.mnId<=mnLastRelocFrameId+mnFramesToResetIMU) && !mbLoadedAtlas;
+
+        if(bUseVisualOnly)
+        {
+            Verbose::PrintMess("TLM: PoseOptimization ", Verbose::VERBOSITY_DEBUG);
+            Optimizer::PoseOptimization(&mCurrentFrame);
+        }
+        else if(!mbMapUpdated && mLastFrame.mpcpi)
         {
             Verbose::PrintMess("TLM: PoseInertialOptimizationLastFrame ", Verbose::VERBOSITY_DEBUG);
             inliers = Optimizer::PoseInertialOptimizationLastFrame(&mCurrentFrame);
         }
         else
         {
-            Verbose::PrintMess("TLM: PoseInertialOptimizationLastKeyFrame ", Verbose::VERBOSITY_DEBUG);
-            inliers = Optimizer::PoseInertialOptimizationLastKeyFrame(&mCurrentFrame);
+            // KF-based inertial optimization (also bootstraps mpcpi)
+            if(mCurrentFrame.mpLastKeyFrame)
+            {
+                Verbose::PrintMess("TLM: PoseInertialOptimizationLastKeyFrame ", Verbose::VERBOSITY_DEBUG);
+                inliers = Optimizer::PoseInertialOptimizationLastKeyFrame(&mCurrentFrame);
+            }
+            else
+                Optimizer::PoseOptimization(&mCurrentFrame);
         }
     }
 
